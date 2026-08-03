@@ -1,0 +1,55 @@
+# Deployment requirements -- trimmed down from requirements.txt, which
+# is a much larger kitchen-sink list left over from early scaffolding
+# (an actual import audit found only ~10 of its ~50 packages are ever
+# imported anywhere in backend/, ui/, or the root scripts).
+#
+# Two things are deliberately left out of this file:
+#
+# 1. torch / diffusers (local Stable Diffusion image generation,
+#    backend/local_image_gen.py). A deployed free/cheap tier has
+#    nowhere near the RAM or CPU time this needs, so the deploy config
+#    should set DEFAULT_INCLUDE_IMAGES=0 (see backend/config.py) --
+#    the sidebar's "Include images" checkbox then defaults off, and if
+#    someone re-enables it anyway, generate_and_place_images() already
+#    degrades gracefully with a visible "[IMAGE GENERATION FAILED]"
+#    note per image instead of crashing the app.
+#
+# 2. langchain-ollama / ollama. backend/llm_client.py only imports
+#    ChatOllama inside the `LLM_PROVIDER != "hosted"` branch, so with
+#    LLM_PROVIDER=hosted set (the deployed default), that import never
+#    runs and the package is never needed. Local dev still needs it --
+#    keep using requirements.txt (which has it) for that.
+#
+# Use this file for the actual deployment (Streamlit Community Cloud
+# reads whichever file is named requirements.txt in the repo root, so
+# either rename this to requirements.txt on a deploy-only branch, or
+# point your platform's build command at this file explicitly).
+
+# ---- Core agent framework ----
+langchain
+langchain-core
+langchain-community
+langgraph
+langgraph-checkpoint
+
+# ---- Hosted LLM provider (OpenAI-compatible: DeepSeek, Groq, etc.) ----
+langchain-openai
+openai
+
+# ---- Research ----
+# Backs backend/nodes/research.py's Tavily search (via langchain-
+# community's TavilySearchResults tool, which needs this client
+# installed underneath it).
+tavily-python
+
+# ---- Frontend ----
+streamlit
+pandas
+
+# ---- Document export ----
+python-docx
+markdown
+
+# ---- Environment & validation ----
+python-dotenv
+pydantic

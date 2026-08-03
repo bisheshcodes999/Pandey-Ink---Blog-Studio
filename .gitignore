@@ -27,6 +27,11 @@ env/
 !/README.md
 images/
 
+# --- Runtime state ---
+# _check_and_record_run()'s daily generation counter (pipeline.py) --
+# per-deployment state, not something to track across commits.
+.run_quota.json
+
 # --- Backups / scratch ---
 *.bak
 *.orig

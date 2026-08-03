@@ -115,6 +115,7 @@ class SidebarState:
     include_images: bool
     image_style: str
     run_clicked: bool
+    generate_now_clicked: bool
     clear_clicked: bool
     load_clicked: bool
     selected_path: Optional[Path]
@@ -127,6 +128,7 @@ def render_sidebar(
     model_name: str,
     topic_prefill: str,
     past_blogs_limit: int = 50,
+    default_include_images: bool = True,
 ) -> SidebarState:
     with st.sidebar:
         # ---- Brand ----
@@ -145,7 +147,7 @@ def render_sidebar(
         # Not an st.form on purpose - keeping Length/Tone as plain
         # widgets means changing either one reruns right away, so the
         # summary caption below always matches the current choice
-        # instead of only updating after "Generate blog" is clicked.
+        # instead of only updating after "Plan outline" is clicked.
         # Wrapped in its own container key so the motto-style title
         # ("Your thinking, drafted.") can be styled bigger/bolder/caps
         # in styles.py without touching every other card's title too.
@@ -207,7 +209,7 @@ def render_sidebar(
                 "Citations", list(_CITATION_OPTIONS.keys()), index=0)
             citation_mode_value = _CITATION_OPTIONS[citation_label]
 
-            include_images = st.checkbox("Include images", value=True)
+            include_images = st.checkbox("Include images", value=default_include_images)
             if include_images:
                 image_style_label = st.selectbox(
                     "Image style", list(_IMAGE_STYLE_OPTIONS.keys()), index=0)
@@ -217,8 +219,22 @@ def render_sidebar(
                 st.caption("This post will skip illustrations entirely.")
 
             as_of = st.date_input("Facts as of", value=date.today())
-            run_clicked = st.button(
+
+            # Two entry points into the same pipeline: "Plan outline"
+            # stops after orchestrator_node so the outline/headline can
+            # be reviewed and edited first (see the outline-review card
+            # in bwa_frontend.py); "Generate blog" is the original
+            # one-shot path straight through router -> ... -> reducer
+            # for anyone who just wants a post from the settings above
+            # without an extra review step.
+            plan_col, generate_col = st.columns(2)
+            run_clicked = plan_col.button(
+                "Plan outline", width="stretch")
+            generate_now_clicked = generate_col.button(
                 "Generate blog", type="primary", width="stretch")
+            st.caption(
+                "“Plan outline” lets you review/edit the outline and headline first. "
+                "“Generate blog” skips straight to the finished post using the settings above.")
 
             card_close()
 
@@ -267,6 +283,7 @@ def render_sidebar(
         include_images=include_images,
         image_style=image_style_value,
         run_clicked=run_clicked,
+        generate_now_clicked=generate_now_clicked,
         clear_clicked=clear_clicked,
         load_clicked=load_clicked,
         selected_path=selected_path,

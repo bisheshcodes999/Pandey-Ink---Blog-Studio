@@ -11,10 +11,19 @@ pipeline.py and bwa_frontend.py don't need any import changes:
 """
 from __future__ import annotations
 
-from backend.config import OLLAMA_MODEL
-from backend.graph import app
+from backend.config import DEFAULT_INCLUDE_IMAGES, OLLAMA_MODEL
+from backend.graph import app, draft_app, planning_app
 from backend.nodes.worker import regenerate_section
 from backend.revise import revise_draft
 from backend.state import State
 
-__all__ = ["app", "OLLAMA_MODEL", "State", "regenerate_section", "revise_draft"]
+__all__ = [
+    "app",
+    "planning_app",
+    "draft_app",
+    "OLLAMA_MODEL",
+    "DEFAULT_INCLUDE_IMAGES",
+    "State",
+    "regenerate_section",
+    "revise_draft",
+]
