@@ -21,9 +21,10 @@ import pandas as pd
 import streamlit as st
 
 try:
-    from bwa_backend import OLLAMA_MODEL
+    from bwa_backend import DEFAULT_INCLUDE_IMAGES, OLLAMA_MODEL
 except ImportError:
     OLLAMA_MODEL = "qwen3:8b"
+    DEFAULT_INCLUDE_IMAGES = True
 
 import pipeline
 from ui import styles
@@ -73,8 +74,67 @@ st.set_page_config(page_title=APP_NAME, page_icon="\U0001f58b",
                    layout="wide", initial_sidebar_state="expanded")
 styles.inject()
 
-for key, default in (("last_out", None), ("last_timings", None), ("logs", []), ("topic_prefill", "")):
+for key, default in (
+    ("last_out", None),
+    ("last_timings", None),
+    ("logs", []),
+    ("topic_prefill", ""),
+    # Interactive outline editing (Plan outline -> review/edit -> Generate
+    # full post). planning_state holds the raw state plan_outline() returned
+    # (plan is still a Plan object in there); planning_plan_dict is its
+    # .model_dump() snapshot, used as the "original" lookup when rebuilding
+    # the plan after edits. outline_rows is the editable working copy the
+    # UI renders/mutates; outline_title_options is the fixed set of
+    # headline choices for this outline.
+    ("planning_state", None),
+    ("planning_plan_dict", None),
+    ("planning_timing", None),
+    ("outline_rows", None),
+    ("outline_next_key", 0),
+    ("outline_title_options", None),
+):
     st.session_state.setdefault(key, default)
+
+
+def _clear_outline_review() -> None:
+    st.session_state["planning_state"] = None
+    st.session_state["planning_plan_dict"] = None
+    st.session_state["planning_timing"] = None
+    st.session_state["outline_rows"] = None
+    st.session_state["outline_next_key"] = 0
+    st.session_state["outline_title_options"] = None
+
+
+def _build_pipeline_inputs(sidebar_state) -> Dict[str, Any]:
+    """The starting State dict for a run -- shared by both entry points
+    ("Plan outline" and "Generate blog") so they never drift out of
+    sync with each other."""
+    return {
+        "topic": sidebar_state.topic.strip(),
+        "desired_length": sidebar_state.length,
+        "desired_sections": sidebar_state.sections,
+        "desired_tone": sidebar_state.tone,
+        "desired_language": sidebar_state.language,
+        "desired_audience": sidebar_state.audience,
+        "desired_blog_kind": sidebar_state.blog_kind,
+        "citation_mode": sidebar_state.citation_mode,
+        "include_images": sidebar_state.include_images,
+        "image_style": sidebar_state.image_style,
+        "mode": "",
+        "needs_research": False,
+        "queries": [],
+        "evidence": [],
+        "plan": None,
+        "as_of": sidebar_state.as_of.isoformat(),
+        "recency_days": 7,
+        "sections": [],
+        "merged_md": "",
+        "fact_check_findings": [],
+        "critic_findings": [],
+        "image_specs": [],
+        "final": "",
+        "repurposed_content": None,
+    }
 
 
 # ------------------------------------------------------------------
@@ -85,6 +145,7 @@ sidebar_state = render_sidebar(
     model_name=OLLAMA_MODEL,
     topic_prefill=st.session_state["topic_prefill"],
     past_blogs_limit=PAST_BLOGS_LIMIT,
+    default_include_images=DEFAULT_INCLUDE_IMAGES,
 )
 
 if sidebar_state.clear_clicked:
@@ -92,6 +153,7 @@ if sidebar_state.clear_clicked:
     st.session_state["last_timings"] = None
     st.session_state["logs"] = []
     st.session_state["topic_prefill"] = ""
+    _clear_outline_review()
     st.rerun()
 
 if sidebar_state.load_clicked and sidebar_state.selected_path is not None:
@@ -117,17 +179,22 @@ render_header(APP_TITLE, APP_TAGLINE, model_name=OLLAMA_MODEL)
 # ------------------------------------------------------------------
 # Revise an imported draft (main page, not the sidebar)
 # ------------------------------------------------------------------
-# Separate, much shorter path than the main "Generate blog" pipeline -
-# no research/planning/fan-out, just the uploaded draft + instruction
-# straight to pipeline.revise_draft(). Lands in the exact same
-# session-state shape "load a saved post" uses above, so it renders
-# through the normal Article/Export tabs with no extra plumbing.
+# Separate, much shorter path than the main "Plan outline" -> "Generate
+# full post" pipeline - no research/planning/fan-out, just the uploaded
+# draft + instruction straight to pipeline.revise_draft(). Lands in the
+# exact same session-state shape "load a saved post" uses above, so it
+# renders through the normal Article/Export tabs with no extra plumbing.
 #
-# Hidden for the run where "Generate blog" was just clicked - once
-# generation starts, this run's page should only show the running-agent
-# status/progress up top, not an unrelated upload box sitting above it.
-# It's back on the very next rerun since run_clicked resets to False.
-if not sidebar_state.run_clicked:
+# Hidden while a run is in flight - either "Plan outline" or "Generate
+# blog" was just clicked, or an outline is sitting there awaiting
+# review - so this run's page only shows the running-agent status/
+# outline-review card, not an unrelated upload box sitting above it.
+# It's back once the run finishes or the outline is discarded.
+if (
+    not sidebar_state.run_clicked
+    and not sidebar_state.generate_now_clicked
+    and not st.session_state.get("planning_state")
+):
     revise_state = render_revise_panel()
 
     if revise_state.revise_clicked:
@@ -186,38 +253,105 @@ if not sidebar_state.run_clicked:
 
 
 # ------------------------------------------------------------------
-# Run the pipeline
+# Phase 1: plan the outline (router -> research? -> orchestrator), stop
+# there. No drafting/images yet - the user reviews/edits the outline
+# and headline first (see the outline-review block below).
 # ------------------------------------------------------------------
 if sidebar_state.run_clicked:
     if not sidebar_state.topic.strip():
         st.warning("Enter a topic before generating.")
         st.stop()
 
-    inputs: Dict[str, Any] = {
-        "topic": sidebar_state.topic.strip(),
-        "desired_length": sidebar_state.length,
-        "desired_tone": sidebar_state.tone,
-        "desired_language": sidebar_state.language,
-        "desired_audience": sidebar_state.audience,
-        "desired_blog_kind": sidebar_state.blog_kind,
-        "citation_mode": sidebar_state.citation_mode,
-        "include_images": sidebar_state.include_images,
-        "image_style": sidebar_state.image_style,
-        "mode": "",
-        "needs_research": False,
-        "queries": [],
-        "evidence": [],
-        "plan": None,
-        "as_of": sidebar_state.as_of.isoformat(),
-        "recency_days": 7,
-        "sections": [],
-        "merged_md": "",
-        "fact_check_findings": [],
-        "critic_findings": [],
-        "image_specs": [],
-        "final": "",
-        "repurposed_content": None,
-    }
+    inputs: Dict[str, Any] = _build_pipeline_inputs(sidebar_state)
+
+    status = st.status("Planning your outline...", expanded=True)
+    step_area = st.empty()
+
+    def _on_step(node_name: str, elapsed: float) -> None:
+        status.write(
+            f"**{NODE_LABELS.get(node_name, node_name)}** finished ({elapsed:.1f}s)")
+
+    def _on_tick(order: List[str], timings: Dict[str, Dict[str, float]]) -> None:
+        step_area.markdown(
+            build_step_track_html(
+                order, timings, NODE_LABELS, NODE_ORDER_HINT, still_running=True),
+            unsafe_allow_html=True,
+        )
+
+    try:
+        plan_state, plan_timing = pipeline.plan_outline(
+            inputs, on_step=_on_step, on_tick=_on_tick)
+    except pipeline.RunQuotaExceeded as exc:
+        status.update(label="Daily limit reached", state="error", expanded=True)
+        st.error(str(exc))
+        st.stop()
+    except Exception as exc:
+        status.update(label="Planning failed", state="error", expanded=True)
+        st.error(
+            "Planning the outline raised an error. This usually means Ollama isn't "
+            "running, the configured model isn't pulled locally, or a research call failed."
+        )
+        with st.expander("Technical details"):
+            st.exception(exc)
+        st.stop()
+
+    plan_obj = plan_state.get("plan")
+    if plan_obj is None:
+        status.update(label="Planning failed", state="error", expanded=True)
+        st.error("The planner didn't return an outline. Try again, or rephrase the topic.")
+        st.stop()
+
+    status.update(label="Outline ready", state="complete", expanded=False)
+
+    plan_dict = plan_obj.model_dump()
+    st.session_state["planning_state"] = plan_state
+    st.session_state["planning_plan_dict"] = plan_dict
+    st.session_state["planning_timing"] = plan_timing
+
+    tasks_sorted = sorted(plan_dict.get("tasks", []), key=lambda t: t.get("id", 0))
+    st.session_state["outline_rows"] = [
+        {
+            "_key": i,
+            "original_id": t.get("id"),
+            "title": t.get("title", ""),
+            "goal": t.get("goal", ""),
+            "target_words": t.get("target_words", 250),
+        }
+        for i, t in enumerate(tasks_sorted)
+    ]
+    st.session_state["outline_next_key"] = len(tasks_sorted)
+
+    title_options = [plan_dict.get("blog_title", "")] + [
+        t for t in (plan_dict.get("title_options") or [])
+        if t and t != plan_dict.get("blog_title")
+    ]
+    st.session_state["outline_title_options"] = title_options or ["Untitled post"]
+
+    st.session_state["logs"].append(
+        f"[{time.strftime('%H:%M:%S')}] Planned outline for '{sidebar_state.topic.strip()}' "
+        f"in {plan_timing['total_seconds']:.1f}s"
+    )
+    st.rerun()
+
+
+# ------------------------------------------------------------------
+# "Generate blog" - the original one-shot path (router -> ... ->
+# reducer in a single run, backend.graph's full `app`) for anyone who
+# just wants a post straight from the sidebar settings without an
+# outline-review step in between. Mirrors Phase 1 + the old "Generate
+# full post" logic combined into one run instead of two.
+# ------------------------------------------------------------------
+if sidebar_state.generate_now_clicked:
+    if not sidebar_state.topic.strip():
+        st.warning("Enter a topic before generating.")
+        st.stop()
+
+    # In case an outline from a previous "Plan outline" click is still
+    # sitting there awaiting review, drop it - this run bypasses it
+    # entirely and its own result should be what's on screen after.
+    _clear_outline_review()
+
+    inputs = _build_pipeline_inputs(sidebar_state)
 
     status = st.status("Running the agent pipeline...", expanded=True)
     step_area = st.empty()
@@ -236,12 +370,8 @@ if sidebar_state.run_clicked:
         )
 
     def _on_token(event: Dict[str, Any]) -> None:
-        # Live section-drafting preview. backend/nodes/worker.py's
-        # _draft_section emits one section_delta event per streamed
-        # token/chunk while a worker call is running. Purely cosmetic -
-        # if the installed LangGraph/model don't support custom-stream
-        # events this just never fires and the rest of the run behaves
-        # the same either way.
+        # Live section-drafting preview - same as the two-phase flow's
+        # (see backend/nodes/worker.py's _draft_section).
         if event.get("type") != "section_delta":
             return
         task_id = event.get("task_id", 0)
@@ -260,6 +390,10 @@ if sidebar_state.run_clicked:
         final_state, timing_summary = pipeline.run_pipeline(
             inputs, on_step=_on_step, on_tick=_on_tick, on_token=_on_token
         )
+    except pipeline.RunQuotaExceeded as exc:
+        status.update(label="Daily limit reached", state="error", expanded=True)
+        st.error(str(exc))
+        st.stop()
     except Exception as exc:
         status.update(label="Run failed", state="error", expanded=True)
         st.error(
@@ -281,6 +415,12 @@ if sidebar_state.run_clicked:
         unsafe_allow_html=True,
     )
 
+    final_state["final"] = pipeline.add_cost_badge(
+        final_state.get("final", ""),
+        timing_summary["total_seconds"],
+        images_used=bool(final_state.get("image_specs")),
+    )
+
     draft_area.empty()
     status.update(label="Done", state="complete", expanded=False)
     st.session_state["last_out"] = final_state
@@ -292,6 +432,166 @@ if sidebar_state.run_clicked:
 
 
 # ------------------------------------------------------------------
+# Outline review: pick a headline, edit/reorder/add/remove sections,
+# then hand the (possibly edited) plan to Phase 2 (drafting).
+# ------------------------------------------------------------------
+if st.session_state.get("planning_state") and st.session_state.get("outline_rows") is not None:
+    card_open("Review your outline before it gets written", icon="list-tree")
+    st.caption(
+        "This is the plan the pipeline is about to draft from -- edit a section's title/"
+        "goal/word target, reorder or remove sections, add a new one, or just pick a "
+        "different headline. Nothing gets written until you click “Generate full post.”"
+    )
+
+    selected_title = st.radio(
+        "Headline", st.session_state["outline_title_options"], key="outline_title_radio")
+
+    st.write("")
+    rows = st.session_state["outline_rows"]
+    for i, row in enumerate(rows):
+        key = row["_key"]
+        with st.container(border=True):
+            title_col, up_col, down_col, del_col = st.columns([6, 1, 1, 1])
+            row["title"] = title_col.text_input(
+                "Section title", value=row["title"], key=f"outline_title_{key}")
+            if up_col.button("↑", key=f"outline_up_{key}", disabled=(i == 0), width="stretch"):
+                rows[i - 1], rows[i] = rows[i], rows[i - 1]
+                st.rerun()
+            if down_col.button("↓", key=f"outline_down_{key}", disabled=(i == len(rows) - 1), width="stretch"):
+                rows[i + 1], rows[i] = rows[i], rows[i + 1]
+                st.rerun()
+            if del_col.button("✕", key=f"outline_del_{key}", width="stretch"):
+                rows.pop(i)
+                st.rerun()
+
+            row["goal"] = st.text_area(
+                "What this section should cover", value=row["goal"],
+                key=f"outline_goal_{key}", height=68)
+            row["target_words"] = st.number_input(
+                "Target words", value=row["target_words"], min_value=50, max_value=2000,
+                step=50, key=f"outline_words_{key}")
+
+    if st.button("+ Add a section", width="stretch"):
+        new_key = st.session_state["outline_next_key"]
+        st.session_state["outline_next_key"] += 1
+        rows.append(
+            {"_key": new_key, "original_id": None, "title": "", "goal": "", "target_words": 250})
+        st.rerun()
+
+    st.write("")
+    review_cols = st.columns([1, 1])
+    discard_clicked = review_cols[0].button("Discard outline", width="stretch")
+    generate_clicked = review_cols[1].button(
+        "Generate full post", type="primary", width="stretch")
+
+    if discard_clicked:
+        _clear_outline_review()
+        st.rerun()
+
+    if generate_clicked:
+        try:
+            updated_plan = pipeline.rebuild_plan_from_editor(
+                st.session_state["planning_plan_dict"],
+                st.session_state["outline_rows"],
+                st.session_state.get("outline_title_radio", ""),
+            )
+        except ValueError as exc:
+            st.warning(str(exc))
+            st.stop()
+
+        draft_inputs = dict(st.session_state["planning_state"])
+        draft_inputs["plan"] = updated_plan
+
+        status = st.status("Writing your post...", expanded=True)
+        step_area = st.empty()
+        draft_area = st.empty()
+        draft_chunks: Dict[int, List[str]] = {}
+
+        def _on_step(node_name: str, elapsed: float) -> None:
+            status.write(
+                f"**{NODE_LABELS.get(node_name, node_name)}** finished ({elapsed:.1f}s)")
+
+        def _on_tick(order: List[str], timings: Dict[str, Dict[str, float]]) -> None:
+            step_area.markdown(
+                build_step_track_html(
+                    order, timings, NODE_LABELS, NODE_ORDER_HINT, still_running=True),
+                unsafe_allow_html=True,
+            )
+
+        def _on_token(event: Dict[str, Any]) -> None:
+            # Live section-drafting preview. backend/nodes/worker.py's
+            # _draft_section emits one section_delta event per streamed
+            # token/chunk while a worker call is running. Purely cosmetic -
+            # if the installed LangGraph/model don't support custom-stream
+            # events this just never fires and the rest of the run behaves
+            # the same either way.
+            if event.get("type") != "section_delta":
+                return
+            task_id = event.get("task_id", 0)
+            draft_chunks.setdefault(task_id, []).append(event.get("delta", ""))
+            preview = "\n\n---\n\n".join(
+                f"Section {tid}\n{''.join(pieces)}" for tid, pieces in sorted(draft_chunks.items())
+            )
+            draft_area.markdown(
+                f'<div class="bwa-card-flat"><div class="bwa-card-title">{_icon("zap")} Drafting live</div>'
+                f'<div style="white-space:pre-wrap;font-size:0.83rem;max-height:280px;overflow-y:auto;">'
+                f'{html.escape(preview)}</div></div>',
+                unsafe_allow_html=True,
+            )
+
+        try:
+            final_state, draft_timing = pipeline.generate_from_plan(
+                draft_inputs, on_step=_on_step, on_tick=_on_tick, on_token=_on_token
+            )
+        except pipeline.RunQuotaExceeded as exc:
+            status.update(label="Daily limit reached", state="error", expanded=True)
+            st.error(str(exc))
+            st.stop()
+        except Exception as exc:
+            status.update(label="Run failed", state="error", expanded=True)
+            st.error(
+                "The pipeline raised an error before finishing. This usually means Ollama "
+                "isn't running, the configured model isn't pulled locally, or a research/"
+                "image-generation call failed."
+            )
+            with st.expander("Technical details"):
+                st.exception(exc)
+            st.stop()
+
+        timing_summary = pipeline.combine_timings(
+            st.session_state["planning_timing"], draft_timing)
+
+        # Freeze the tracker in its final state so untouched nodes read as
+        # "skipped" instead of stuck on "pending".
+        step_area.markdown(
+            build_step_track_html(
+                timing_summary["order"], timing_summary["by_node"], NODE_LABELS, NODE_ORDER_HINT,
+                still_running=False,
+            ),
+            unsafe_allow_html=True,
+        )
+
+        final_state["final"] = pipeline.add_cost_badge(
+            final_state.get("final", ""),
+            timing_summary["total_seconds"],
+            images_used=bool(final_state.get("image_specs")),
+        )
+
+        draft_area.empty()
+        status.update(label="Done", state="complete", expanded=False)
+        st.session_state["last_out"] = final_state
+        st.session_state["last_timings"] = timing_summary
+        st.session_state["logs"].append(
+            f"[{time.strftime('%H:%M:%S')}] Generated '{final_state.get('topic', '')}' "
+            f"in {timing_summary['total_seconds']:.1f}s"
+        )
+        _clear_outline_review()
+        st.toast("Blog generated.")
+
+    card_close()
+
+
+# ------------------------------------------------------------------
 # Results
 # ------------------------------------------------------------------
 out = st.session_state["last_out"]
@@ -300,7 +600,7 @@ timing_summary = st.session_state["last_timings"]
 if not out:
     empty_state(
         "No blog yet",
-        "Enter a topic in the sidebar and click “Generate blog” to run the pipeline, "
+        "Enter a topic in the sidebar and click “Plan outline” to run the pipeline, "
         "reopen a saved post from the Saved Blogs list, or revise a draft above.",
         icon="sparkles",
     )
@@ -323,6 +623,18 @@ else:
         pills.append(badge(plan_dict["blog_kind"], tone="muted"))
     if out.get("mode"):
         pills.append(badge(f'mode: {out["mode"]}', tone="muted"))
+    if timing_summary:
+        # The free/local differentiator, made visible instead of
+        # something that only lives in a README -- see
+        # backend/reducer/post_formatting.py for the matching badge
+        # baked into the post itself (Article tab + every download).
+        pills.append(
+            badge(
+                f"$0 · {pipeline.format_duration(timing_summary['total_seconds'])}",
+                tone="success",
+                icon="zap",
+            )
+        )
     st.markdown(f"<div>{''.join(pills)}</div>", unsafe_allow_html=True)
     st.write("")
 

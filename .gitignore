@@ -27,6 +27,16 @@ env/
 !/README.md
 images/
 
+# --- Runtime state ---
+# _check_and_record_run()'s daily generation counter (pipeline.py) --
+# per-deployment state, not something to track across commits.
+.run_quota.json
+# Local SQLite database (users, sessions, blogs) -- real user data,
+# never commit it. WAL mode adds the -wal/-shm side files.
+pandeyink.db
+pandeyink.db-wal
+pandeyink.db-shm
+
 # --- Backups / scratch ---
 *.bak
 *.orig
@@ -39,3 +49,5 @@ Thumbs.db
 
 # --- Hugging Face model cache, if it ever lands inside the repo ---
 .cache/huggingface/
+Demo Video/ 
+Demo Video/ 

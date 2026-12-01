@@ -17,6 +17,8 @@ from backend.config import (
     LENGTH_PRESETS,
     MAX_EVIDENCE_FOR_PLANNING_PROMPT,
     MAX_PLAN_RETRIES,
+    MAX_SECTIONS_CHOICE,
+    MIN_SECTIONS_CHOICE,
     STRUCTURE_OPTIONS,
 )
 from backend.llm_client import llm
@@ -38,6 +40,10 @@ Requirements:
 - Write blog_title and every task's title/goal/bullets in the language given below
   (see "Language:"). This is the language the whole post gets drafted in downstream,
   not just a label -- don't leave it in English if another language was requested.
+- Also produce title_options: 3-5 alternative headlines, each a genuinely different
+  angle or phrasing (not a synonym-swap of blog_title or of each other) -- e.g. one
+  more literal/descriptive, one more curiosity-driven, one shorter/punchier. The user
+  picks one of these (or blog_title) before drafting starts.
 
 Grounding:
 - closed_book: evergreen, no evidence dependence.
@@ -79,6 +85,24 @@ def orchestrator_node(state: State) -> dict:
     min_tasks, max_tasks = preset["min_tasks"], preset["max_tasks"]
     words_low, words_high = preset["total_words"]
 
+    # Optional exact section count from the sidebar (0/absent = auto).
+    # When set, it replaces the preset's min-max range, and the word
+    # range is nudged so each section stays within Task.target_words'
+    # realistic 120-550 band instead of asking for the impossible
+    # (e.g. 10 sections of a 500-word post, or 2 sections of 3,000).
+    try:
+        requested_sections = int(state.get("desired_sections") or 0)
+    except (TypeError, ValueError):
+        requested_sections = 0
+    exact_sections = MIN_SECTIONS_CHOICE <= requested_sections <= MAX_SECTIONS_CHOICE
+    if exact_sections:
+        min_tasks = max_tasks = requested_sections
+        words_low = min(max(words_low, requested_sections * 120), requested_sections * 450)
+        words_high = min(max(words_high, int(words_low * 1.3)), requested_sections * 550)
+        section_phrase = f"exactly {requested_sections} sections"
+    else:
+        section_phrase = f"{min_tasks}-{max_tasks} sections"
+
     desired_tone = (state.get("desired_tone") or "").strip()
     tone_line = f"Desired tone (use for Plan.tone verbatim): {desired_tone}\n" if desired_tone else ""
 
@@ -109,35 +133,58 @@ def orchestrator_node(state: State) -> dict:
                 f"{language_line}"
                 f"{audience_line}"
                 f"{structure_line}"
-                f"Target length: {words_low}-{words_high} words total, across {min_tasks}-{max_tasks} sections.\n"
+                f"Target length: {words_low}-{words_high} words total, across {section_phrase}.\n"
                 f"{'Force blog_kind=news_roundup' if forced_kind else ''}\n\n"
                 f"Evidence:\n{[e.model_dump() for e in evidence][:MAX_EVIDENCE_FOR_PLANNING_PROMPT]}"
             )
         ),
     ]
 
+    def _needs_retry(p: Plan) -> bool:
+        # Auto mode only retries a too-thin outline (existing behavior);
+        # an exact request also retries when the model returns too many.
+        if exact_sections:
+            return len(p.tasks) != requested_sections
+        return len(p.tasks) < min_tasks
+
     plan = planner.invoke(base_messages)
     attempt = 1
-    while len(plan.tasks) < min_tasks and attempt <= MAX_PLAN_RETRIES:
+    while _needs_retry(plan) and attempt <= MAX_PLAN_RETRIES:
         logger.warning(
-            "Orchestrator returned only %d task(s) for %r (attempt %d/%d); asking for a fuller outline.",
-            len(plan.tasks), state["topic"], attempt, MAX_PLAN_RETRIES,
+            "Orchestrator returned %d task(s) for %r (wanted %s; attempt %d/%d); asking again.",
+            len(plan.tasks), state["topic"], section_phrase, attempt, MAX_PLAN_RETRIES,
         )
+        if exact_sections:
+            retry_text = (
+                f"That outline had {len(plan.tasks)} section(s), but the user asked for exactly "
+                f"{requested_sections}. Produce a NEW, COMPLETE outline with exactly "
+                f"{requested_sections} distinct sections (no more, no fewer) covering the topic "
+                f"for a {words_low}-{words_high} word post. Return the full Plan again."
+            )
+        else:
+            retry_text = (
+                f"That outline only had {len(plan.tasks)} section(s), which is too thin for the "
+                f"requested {words_low}-{words_high} word post. Produce a NEW, COMPLETE outline with "
+                f"at least {min_tasks} distinct sections covering the topic in real depth (background, "
+                "mechanics/how it works, a concrete example or application, trade-offs/limitations, and "
+                "a wrap-up are usually enough to reach that). Return the full Plan again, not just the "
+                "missing sections."
+            )
         retry_messages = base_messages + [
-            AIMessage(content=f"(That outline only had {len(plan.tasks)} section(s).)"),
-            HumanMessage(
-                content=(
-                    f"That outline only had {len(plan.tasks)} section(s), which is too thin for the "
-                    f"requested {words_low}-{words_high} word post. Produce a NEW, COMPLETE outline with "
-                    f"at least {min_tasks} distinct sections covering the topic in real depth (background, "
-                    "mechanics/how it works, a concrete example or application, trade-offs/limitations, and "
-                    "a wrap-up are usually enough to reach that). Return the full Plan again, not just the "
-                    "missing sections."
-                )
-            ),
+            AIMessage(content=f"(That outline had {len(plan.tasks)} section(s).)"),
+            HumanMessage(content=retry_text),
         ]
         plan = planner.invoke(retry_messages)
         attempt += 1
+
+    # Still too many after retries: keep the first N so the user's count
+    # is honored exactly instead of silently overshooting.
+    if exact_sections and len(plan.tasks) > requested_sections:
+        logger.warning(
+            "Orchestrator still returned %d task(s) for %r; trimming to the requested %d.",
+            len(plan.tasks), state["topic"], requested_sections,
+        )
+        plan.tasks = plan.tasks[:requested_sections]
 
     if len(plan.tasks) < min_tasks:
         logger.warning(

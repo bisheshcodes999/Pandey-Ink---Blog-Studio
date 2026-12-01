@@ -17,6 +17,9 @@ class State(TypedDict):
     # sidebar controls, read by orchestrator_node to size/style the
     # outline instead of guessing
     desired_length: str
+    # exact number of outline sections the user asked for; 0 (or missing)
+    # means "auto" -- the model picks within the length preset's range
+    desired_sections: int
     desired_tone: str
     desired_language: str
     # quick differentiator controls -- empty string/None means "auto,

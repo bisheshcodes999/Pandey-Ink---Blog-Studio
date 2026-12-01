@@ -36,11 +36,12 @@ logger = get_logger(__name__)
 # reloading the weights on every call would tack another 10-20s of
 # dead time onto each single image, on top of generation itself.
 _pipe = None
+_device = "cpu"
 _pipe_lock = threading.Lock()
 
 
 def _get_pipeline():
-    global _pipe
+    global _pipe, _device
     if _pipe is not None:
         return _pipe
 
@@ -49,15 +50,28 @@ def _get_pipeline():
             import torch
             from diffusers import AutoPipelineForText2Image
 
+            # Use the NVIDIA GPU when this torch build can see one
+            # (needs a CUDA build of torch -- a "+cpu" build never will);
+            # fall back to CPU otherwise.
+            use_cuda = torch.cuda.is_available()
+            _device = "cuda" if use_cuda else "cpu"
+            dtype = torch.float16 if use_cuda else torch.float32
+
             logger.info(
-                "Loading local image model %s (first call only, may take a "
+                "Loading local image model %s on %s (first call only, may take a "
                 "minute and download weights the very first time)...",
-                LOCAL_IMAGE_MODEL,
+                LOCAL_IMAGE_MODEL, _device,
             )
+            if not use_cuda:
+                logger.warning(
+                    "Image generation is running on CPU (torch %s has no CUDA). "
+                    "Install a CUDA build of torch for faster, higher-quality images.",
+                    torch.__version__,
+                )
             pipe = AutoPipelineForText2Image.from_pretrained(
-                LOCAL_IMAGE_MODEL, torch_dtype=torch.float32
+                LOCAL_IMAGE_MODEL, torch_dtype=dtype
             )
-            pipe.to("cpu")
+            pipe.to(_device)
             _pipe = pipe
     return _pipe
 
@@ -81,10 +95,11 @@ def generate_image_bytes(prompt: str) -> bytes:
             f"-r requirements.txt on Windows)."
         ) from exc
 
+    steps = LOCAL_IMAGE_STEPS or (4 if _device == "cuda" else 2)
     try:
         result = pipe(
             prompt=prompt,
-            num_inference_steps=LOCAL_IMAGE_STEPS,
+            num_inference_steps=steps,
             guidance_scale=LOCAL_IMAGE_GUIDANCE_SCALE,
             width=LOCAL_IMAGE_SIZE,
             height=LOCAL_IMAGE_SIZE,
