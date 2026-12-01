@@ -48,6 +48,30 @@ CORS_ORIGINS = [
     if o.strip()
 ]
 
+# Where the web app lives -- used to build the link in password-reset
+# emails. Set to the real frontend URL when deployed.
+APP_BASE_URL = (os.getenv("APP_BASE_URL", "").strip() or "http://localhost:5173").rstrip("/")
+
+# Password reset: how long an emailed link works, and how many reset
+# emails one email address / IP can request per window.
+PASSWORD_RESET_TTL_MINUTES = int(os.getenv("PASSWORD_RESET_TTL_MINUTES", "30") or "30")
+RESET_MAX_REQUESTS = int(os.getenv("RESET_MAX_REQUESTS", "3") or "3")
+RESET_WINDOW_SECONDS = int(os.getenv("RESET_WINDOW_SECONDS", "900") or "900")
+
+# Outgoing email over SMTP -- works with Gmail (smtp.gmail.com:587 and an
+# App Password), Outlook, Zoho, SendGrid, Brevo, Mailgun, Amazon SES...
+# Leave SMTP_HOST empty in local dev: emails are then printed to the API
+# console instead of sent, so the reset flow still works end to end.
+SMTP_HOST = os.getenv("SMTP_HOST", "").strip()
+SMTP_PORT = int(os.getenv("SMTP_PORT", "587") or "587")
+SMTP_USERNAME = os.getenv("SMTP_USERNAME", "").strip()
+SMTP_PASSWORD = os.getenv("SMTP_PASSWORD", "")
+# "starttls" (port 587, Gmail default), "ssl" (port 465) or "none".
+SMTP_SECURITY = (os.getenv("SMTP_SECURITY", "starttls").strip().lower() or "starttls")
+# From address shown to users. Gmail requires it to be your own address.
+SMTP_FROM = os.getenv("SMTP_FROM", "").strip() or SMTP_USERNAME
+SMTP_FROM_NAME = os.getenv("SMTP_FROM_NAME", "PandeyInk").strip() or "PandeyInk"
+
 # Sign-in throttle: this many failed attempts for one email from one IP
 # within the window locks that pair out until the window passes.
 LOGIN_MAX_FAILURES = int(os.getenv("LOGIN_MAX_FAILURES", "5") or "5")

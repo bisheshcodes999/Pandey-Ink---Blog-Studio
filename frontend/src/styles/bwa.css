@@ -800,3 +800,18 @@ a.bwa-account-link:hover { background: var(--bwa-surface); }
   .bwa-profile-facts { grid-template-columns: minmax(0, 1fr); }
   .bwa-blog-row { padding: 0.9rem; }
 }
+
+/* Forgot / reset password */
+.bwa-label-row { display: flex; justify-content: flex-end; margin: -0.55rem 0 1rem; }
+.bwa-text-link { font-size: 0.8125rem; font-weight: 600; color: var(--bwa-accent); text-decoration: none; }
+.bwa-text-link:hover { text-decoration: underline; }
+.bwa-back-link { display: inline-flex; align-items: center; gap: 0.35rem; color: var(--bwa-text-muted); font-weight: 600; text-decoration: none; }
+.bwa-back-link:hover { color: var(--bwa-accent); }
+.bwa-back-link svg { width: 15px; height: 15px; }
+.bwa-auth-done { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 0.85rem; }
+.bwa-auth-done p { margin: 0; font-size: 0.9rem; line-height: 1.55; color: var(--bwa-text-muted); }
+.bwa-auth-done strong { color: var(--bwa-text); overflow-wrap: anywhere; }
+.bwa-auth-done .bwa-btn { margin-top: 0.4rem; }
+.bwa-auth-done-icon { width: 52px; height: 52px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; background: var(--bwa-success-soft); color: var(--bwa-success); border: 1px solid var(--bwa-success-border); }
+.bwa-auth-done-icon svg { width: 24px; height: 24px; }
+.bwa-auth-done-icon-warn { background: var(--bwa-warning-soft); color: var(--bwa-warning); border-color: var(--bwa-warning-border); }

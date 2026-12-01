@@ -131,17 +131,28 @@ def current_user(user: Optional[User] = Depends(get_optional_user)) -> User:
 # ---------------------------------------------------------------- sign-in throttle
 
 class LoginThrottle:
-    """Counts failed sign-ins per (client IP, email) in a sliding window.
-    In-process on purpose: it only slows guessing and resets on restart,
-    it isn't account state. Swap for Redis if you run several workers."""
+    """Counts events (failed sign-ins, reset emails) per (client IP, email)
+    in a sliding window. In-process on purpose: it only slows abuse and
+    resets on restart, it isn't account state. Swap for Redis if you run
+    several workers."""
 
-    def __init__(self) -> None:
+    def __init__(self, max_events: Optional[int] = None, window_seconds: Optional[int] = None) -> None:
         self._fails: Dict[Tuple[str, str], Deque[float]] = defaultdict(deque)
         self._lock = threading.Lock()
+        self._max = max_events
+        self._window = window_seconds
+
+    @property
+    def max_events(self) -> int:
+        return self._max if self._max is not None else settings.LOGIN_MAX_FAILURES
+
+    @property
+    def window(self) -> int:
+        return self._window if self._window is not None else settings.LOGIN_WINDOW_SECONDS
 
     def _prune(self, key: Tuple[str, str], now: float) -> Deque[float]:
         q = self._fails[key]
-        while q and now - q[0] > settings.LOGIN_WINDOW_SECONDS:
+        while q and now - q[0] > self.window:
             q.popleft()
         return q
 
@@ -149,9 +160,9 @@ class LoginThrottle:
         now = time.monotonic()
         with self._lock:
             q = self._prune((ip, email), now)
-            if len(q) < settings.LOGIN_MAX_FAILURES:
+            if len(q) < self.max_events:
                 return 0
-            return max(1, int(settings.LOGIN_WINDOW_SECONDS - (now - q[0])))
+            return max(1, int(self.window - (now - q[0])))
 
     def record_failure(self, ip: str, email: str) -> None:
         with self._lock:
@@ -163,3 +174,8 @@ class LoginThrottle:
 
 
 login_throttle = LoginThrottle()
+reset_throttle = LoginThrottle(settings.RESET_MAX_REQUESTS, settings.RESET_WINDOW_SECONDS)
+
+
+def token_hash(token: str) -> str:
+    return _token_hash(token)

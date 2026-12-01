@@ -21,3 +21,20 @@ export async function signUp(name, email, password) {
 export async function signOut() {
   await apiClient.post("/api/auth/logout");
 }
+
+/** Ask for a reset link. The reply is the same whether or not the email
+ * has an account. */
+export async function requestPasswordReset(email) {
+  const { data } = await apiClient.post("/api/auth/forgot-password", { email });
+  return data.message;
+}
+
+export async function verifyResetToken(token) {
+  const { data } = await apiClient.post("/api/auth/reset-password/verify", { token });
+  return data.valid;
+}
+
+export async function resetPassword(token, password) {
+  const { data } = await apiClient.post("/api/auth/reset-password", { token, password });
+  return data.message;
+}
