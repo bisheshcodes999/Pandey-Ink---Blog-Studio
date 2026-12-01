@@ -164,6 +164,17 @@ LOCAL_IMAGE_MODEL = os.getenv("LOCAL_IMAGE_MODEL", "stabilityai/sd-turbo").strip
 LOCAL_IMAGE_STEPS = int(os.getenv("LOCAL_IMAGE_STEPS", "0") or 0)
 LOCAL_IMAGE_GUIDANCE_SCALE = 0.0
 LOCAL_IMAGE_SIZE = int(os.getenv("LOCAL_IMAGE_SIZE", "512") or 512)
+# Where image-model weights are downloaded/cached. Blank = Hugging Face's
+# default (~/.cache/huggingface). Point it at a roomier drive, e.g.
+# D:\pandeyink\hf-models -- SDXL-class models are ~7 GB.
+LOCAL_IMAGE_CACHE_DIR = os.getenv("LOCAL_IMAGE_CACHE_DIR", "").strip() or None
+# On a GPU, ask Ollama to unload its model right before images are
+# generated. An 8 GB card can't hold an ~8B LLM and an SDXL model at
+# once; Ollama reloads the LLM by itself on the next text call.
+LOCAL_IMAGE_UNLOAD_OLLAMA = os.getenv("LOCAL_IMAGE_UNLOAD_OLLAMA", "1").strip() != "0"
+OLLAMA_HOST = (os.getenv("OLLAMA_HOST", "").strip() or "http://127.0.0.1:11434").rstrip("/")
+if not OLLAMA_HOST.startswith("http"):
+    OLLAMA_HOST = "http://" + OLLAMA_HOST
 IMAGES_DIR_NAME = "images"
 MAX_IMAGES_PER_POST = 3
 

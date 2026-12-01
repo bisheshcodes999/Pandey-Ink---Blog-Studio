@@ -23,10 +23,14 @@ import sys
 import threading
 
 from backend.config import (
+    LLM_PROVIDER,
+    LOCAL_IMAGE_CACHE_DIR,
     LOCAL_IMAGE_GUIDANCE_SCALE,
     LOCAL_IMAGE_MODEL,
     LOCAL_IMAGE_SIZE,
     LOCAL_IMAGE_STEPS,
+    LOCAL_IMAGE_UNLOAD_OLLAMA,
+    OLLAMA_HOST,
 )
 from backend.logging_utils import get_logger
 
@@ -68,12 +72,52 @@ def _get_pipeline():
                     "Install a CUDA build of torch for faster, higher-quality images.",
                     torch.__version__,
                 )
-            pipe = AutoPipelineForText2Image.from_pretrained(
-                LOCAL_IMAGE_MODEL, torch_dtype=dtype
-            )
+            kwargs = {"torch_dtype": dtype, "cache_dir": LOCAL_IMAGE_CACHE_DIR}
+            try:
+                # Half-precision weights on GPU: half the download and VRAM.
+                pipe = AutoPipelineForText2Image.from_pretrained(
+                    LOCAL_IMAGE_MODEL, variant="fp16" if use_cuda else None, **kwargs
+                )
+            except (OSError, ValueError) as exc:
+                # Only fall back when the model simply has no fp16 variant;
+                # any other error (network, missing files) is re-raised so
+                # we don't silently download a second, full-size copy.
+                if not use_cuda or "variant" not in str(exc).lower():
+                    raise
+                pipe = AutoPipelineForText2Image.from_pretrained(LOCAL_IMAGE_MODEL, **kwargs)
             pipe.to(_device)
             _pipe = pipe
     return _pipe
+
+
+def _free_gpu_for_images() -> None:
+    """Best-effort: unload Ollama's model from VRAM before generating.
+
+    Only when images run on CUDA with the local Ollama provider. Checks
+    /api/ps first so it never triggers a load just to unload. Any error
+    is logged and ignored -- worst case generation is slower, not broken.
+    """
+    if not LOCAL_IMAGE_UNLOAD_OLLAMA or LLM_PROVIDER != "ollama":
+        return
+    try:
+        import torch
+
+        if not torch.cuda.is_available():
+            return
+        import httpx
+
+        loaded = httpx.get(f"{OLLAMA_HOST}/api/ps", timeout=3).json().get("models") or []
+        for m in loaded:
+            name = m.get("name") or m.get("model")
+            if name:
+                httpx.post(
+                    f"{OLLAMA_HOST}/api/generate",
+                    json={"model": name, "keep_alive": 0},
+                    timeout=30,
+                )
+                logger.info("Unloaded Ollama model %s to free VRAM for images", name)
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("Couldn't unload Ollama before image generation: %s", exc)
 
 
 def generate_image_bytes(prompt: str) -> bytes:
@@ -85,6 +129,7 @@ def generate_image_bytes(prompt: str) -> bytes:
     and drops a visible "[IMAGE GENERATION FAILED]" note into the post
     instead of failing the whole run.
     """
+    _free_gpu_for_images()
     try:
         pipe = _get_pipeline()
     except ImportError as exc:

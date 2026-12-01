@@ -46,7 +46,7 @@ python-multipart  # file uploads for POST /api/revise
 SQLAlchemy>=2.0
 alembic>=1.13
 argon2-cffi>=23.1  # Argon2id password hashing
-httpx  # FastAPI TestClient, used by tests/test_auth_api.py
+httpx  # TestClient (tests/test_auth_api.py) + Ollama unload in local_image_gen.py
 
 # ---- Document export / import ----
 python-docx
