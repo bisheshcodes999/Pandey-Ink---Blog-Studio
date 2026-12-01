@@ -89,7 +89,7 @@ export default function ReviseForm({ onRevise, disabled }) {
                 <UploadCloud aria-hidden="true" />
               </span>
               <strong>Drop your draft here</strong>
-              <span>or click to browse · .md, .txt, .docx</span>
+              <span>or click to browse (.md, .txt or .docx)</span>
             </div>
           )}
           <input

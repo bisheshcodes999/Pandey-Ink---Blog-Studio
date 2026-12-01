@@ -28,7 +28,7 @@ export default function TopBar({ studio = false }) {
         <Link className="bwa-brand" to="/" aria-label="PandeyInk home">
           <BrandMark />
           <span className="bwa-brand-title">
-            Pandey<em>Ink</em>
+            PandeyInk
           </span>
         </Link>
       </div>

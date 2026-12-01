@@ -13,7 +13,7 @@ export default function AuthLayout({ title, subtitle, footer, children }) {
         <Link className="bwa-brand" to="/signin" aria-label="PandeyInk">
           <BrandMark />
           <span className="bwa-brand-title">
-            Pandey<em>Ink</em>
+            PandeyInk
           </span>
         </Link>
         <ThemeToggle />

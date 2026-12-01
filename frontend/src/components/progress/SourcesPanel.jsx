@@ -49,7 +49,7 @@ export default function SourcesPanel({ sources, researching }) {
                     <span className="bwa-source-title">{s.title || domain}</span>
                     <span className="bwa-source-domain" style={{ display: "block" }}>
                       {domain}
-                      {s.published_at ? ` · ${s.published_at}` : ""}
+                      {s.published_at ? `, ${s.published_at}` : ""}
                     </span>
                   </span>
                 </a>
