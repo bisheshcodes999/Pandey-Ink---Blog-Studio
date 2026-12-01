@@ -10,7 +10,7 @@ export default function SignInPage() {
   const toast = useToast();
   const navigate = useNavigate();
   const location = useLocation();
-  const [email, setEmail] = useState("");
+  const [email, setEmail] = useState(location.state?.email || "");
   const [password, setPassword] = useState("");
   const [errors, setErrors] = useState({});
   const [formError, setFormError] = useState("");
@@ -70,6 +70,11 @@ export default function SignInPage() {
           error={errors.password}
           disabled={busy}
         />
+        <div className="bwa-label-row">
+          <Link to="/forgot-password" state={{ email }} className="bwa-text-link">
+            Forgot password?
+          </Link>
+        </div>
         <button type="submit" className="bwa-btn bwa-btn-primary bwa-btn-lg bwa-btn-block" disabled={busy}>
           {busy ? <Loader2 className="bwa-spin" aria-hidden="true" /> : <LogIn aria-hidden="true" />}
           {busy ? "Signing in…" : "Sign in"}

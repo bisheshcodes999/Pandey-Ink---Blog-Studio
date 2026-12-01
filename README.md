@@ -118,6 +118,7 @@ Generation runs on a background thread per job; progress reaches the browser ove
 - **Sign up** with name, email and password. Emails are unique (case-insensitive); passwords need at least 8 characters.
 - **Passwords** are hashed with **Argon2id**; plain-text passwords are never stored.
 - **Sessions** are random server-side tokens in an **HttpOnly, SameSite=Lax** cookie, so JavaScript can't read them. Only a SHA-256 of each token is stored. **Sign out** deletes the session on the server, so the cookie stops working immediately. Sessions last 14 days by default.
+- **Forgot password?** on the sign-in page emails a link to choose a new password (see [Password reset emails](#password-reset-emails)). The link works once, for 30 minutes, and only the newest one is valid. Changing the password signs you out on every device. The reply never says whether an email has an account.
 - **Every generated or improved post is saved automatically** to your account and listed under **My Blogs**, newest first. Open one to read or export it again.
 - **Privacy:** every API query is filtered by the signed-in user. Another user's post, job or download link returns *404 Not Found*.
 - **Hardening:** repeated failed sign-ins are throttled (5 per 15 minutes per email and IP), state-changing requests from unknown origins are rejected, and API responses are sent with `Cache-Control: no-store`.
@@ -130,9 +131,10 @@ SQLite by default (`pandeyink.db` in the project root, gitignored). The schema i
 |---|---|
 | `users` | id, name, email (unique), password_hash, created_at, updated_at |
 | `auth_sessions` | id, user_id → users, token_hash (unique), created_at, expires_at, user_agent |
+| `password_reset_tokens` | id, user_id → users, token_hash (unique), created_at, expires_at, used_at |
 | `blogs` | id, user_id → users, title, topic, content (Markdown), kind (`generate` \| `revise`), sources_json, word_count, created_at |
 
-Deleting a user deletes their sessions and blogs. To use PostgreSQL instead, set `DATABASE_URL` — no code changes.
+Deleting a user deletes their sessions, reset links and blogs. To use PostgreSQL instead, set `DATABASE_URL` — no code changes.
 
 Run or create migrations by hand:
 
@@ -140,6 +142,30 @@ Run or create migrations by hand:
 .\venv\Scripts\python.exe -m alembic upgrade head
 .\venv\Scripts\python.exe -m alembic revision --autogenerate -m "describe the change"
 ```
+
+### Password reset emails
+
+With no SMTP settings, nothing is sent: the API prints the email, link included, in its console, so you can test the flow locally. To send real emails, add an SMTP account to `.env` and restart the API.
+
+**Gmail:**
+
+1. Turn on **2-Step Verification** for the Google account.
+2. Create an **App Password** at <https://myaccount.google.com/apppasswords>. Google rejects your normal password over SMTP.
+3. Add to `.env`:
+
+```env
+APP_BASE_URL=http://localhost:5173
+SMTP_HOST=smtp.gmail.com
+SMTP_PORT=587
+SMTP_SECURITY=starttls
+SMTP_USERNAME=you@gmail.com
+SMTP_PASSWORD=the16charapppassword
+SMTP_FROM_NAME=PandeyInk
+```
+
+**Any other provider** (Outlook, Zoho, SendGrid, Mailgun, Amazon SES, Brevo…): use its SMTP host, port and credentials. Use `SMTP_SECURITY=ssl` for port 465. A transactional service is better than a personal Gmail once real users sign up, since Gmail caps daily sends.
+
+`APP_BASE_URL` must be the address users open the app at, because the emailed link points there.
 
 ---
 
@@ -164,6 +190,12 @@ All settings come from environment variables (or `.env`); see [`.env.example`](.
 | `SESSION_TTL_DAYS` | `14` | How long a sign-in lasts. |
 | `CORS_ORIGINS` | `http://localhost:5173,http://127.0.0.1:5173` | Frontend origins allowed to call the API. |
 | `LOGIN_MAX_FAILURES` / `LOGIN_WINDOW_SECONDS` | `5` / `900` | Sign-in throttle. |
+| `APP_BASE_URL` | `http://localhost:5173` | Frontend address used in password reset links. |
+| `PASSWORD_RESET_TTL_MINUTES` | `30` | How long a reset link works. |
+| `RESET_MAX_REQUESTS` / `RESET_WINDOW_SECONDS` | `3` / `900` | Reset-email throttle per email and IP. |
+| `SMTP_HOST` / `SMTP_PORT` / `SMTP_SECURITY` | — / `587` / `starttls` | Mail server. Blank host = print emails to the console. |
+| `SMTP_USERNAME` / `SMTP_PASSWORD` | — | Mail login (a Gmail App Password for Gmail). |
+| `SMTP_FROM` / `SMTP_FROM_NAME` | username / `PandeyInk` | Sender shown on emails. |
 | `VITE_API_BASE_URL` *(frontend/.env)* | — | API origin for a production build; leave unset in dev. |
 
 ---
@@ -174,9 +206,11 @@ All settings come from environment variables (or `.env`); see [`.env.example`](.
 api/                    FastAPI layer for the React app
   main.py               app, middleware, router wiring; runs migrations on startup
   settings.py           env-driven DB/auth settings
-  db.py, models.py      SQLAlchemy engine and models (users, auth_sessions, blogs)
+  db.py, models.py      SQLAlchemy engine and models (users, sessions, reset links, blogs)
   auth.py               Argon2id hashing, sessions, current_user dependency, throttle
   routes_auth.py        /api/auth: signup, login, logout, me
+  routes_password.py    /api/auth: forgot-password, reset-password
+  mailer.py             SMTP email (or console output when SMTP isn't set)
   routes_blogs.py       /api/blogs: My Blogs list and reopen
   routes_generate.py    /api/generate: start, SSE stream, result
   routes_downloads.py   Markdown / Word / zip exports
@@ -185,7 +219,7 @@ api/                    FastAPI layer for the React app
   blog_store.py         saves finished posts to the database
 migrations/             Alembic migrations
 frontend/               React + Vite web app
-  src/pages/            Home (studio), Sign in, Sign up, My Blogs, Account
+  src/pages/            Home (studio), Sign in, Sign up, Forgot/Reset password, My Blogs, Account
   src/components/       layout, forms, progress, article view, auth
   src/context/          app, auth and toast state
 backend/                LangGraph pipeline
@@ -239,11 +273,11 @@ Local use runs on Ollama and local Stable Diffusion, which typical hosting can't
 
 1. **Use a hosted LLM:** set `LLM_PROVIDER=hosted` plus `HOSTED_MODEL`, `HOSTED_BASE_URL` and `HOSTED_API_KEY` for any OpenAI-compatible API (DeepSeek, Groq, Together, Fireworks…). The pipeline relies on structured output, so check that your provider supports it.
 2. **Turn off local images:** set `DEFAULT_INCLUDE_IMAGES=0` and leave out `torch`/`diffusers` if your host is short on RAM. Image generation fails gracefully with a visible note if someone re-enables it.
-3. **Secure the accounts:** serve over **HTTPS**, set `SESSION_COOKIE_SECURE=true`, and set `CORS_ORIGINS` to your frontend's real origin. For more than a handful of simultaneous users, point `DATABASE_URL` at PostgreSQL.
+3. **Secure the accounts:** serve over **HTTPS**, set `SESSION_COOKIE_SECURE=true`, set `CORS_ORIGINS` and `APP_BASE_URL` to your frontend's real origin, and configure SMTP so reset emails go out. For more than a handful of simultaneous users, point `DATABASE_URL` at PostgreSQL.
 4. **Build the frontend** with `npm --prefix frontend run build` and serve `frontend/dist/`; set `VITE_API_BASE_URL` if the API is on a different origin.
 5. **Cap spending:** `MAX_RUNS_PER_DAY` is a courtesy limit; also set a hard spend cap on your provider's dashboard.
 
-The API keeps running jobs in memory and throttles sign-ins in memory, so run it as a **single worker process**, or move those to shared storage (e.g. Redis) first.
+The API keeps running jobs in memory and throttles sign-ins and reset emails in memory, so run it as a **single worker process**, or move those to shared storage (e.g. Redis) first.
 
 ---
 

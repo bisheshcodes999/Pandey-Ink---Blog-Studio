@@ -262,3 +262,107 @@ def test_deleting_a_user_cascades_to_sessions_and_blogs():
         db.commit()
         assert db.scalar(select(Blog).where(Blog.user_id == uid)) is None
         assert db.scalar(select(AuthSession).where(AuthSession.user_id == uid)) is None
+
+
+# ------------------------------------------------------------------ password reset
+
+import re as _re  # noqa: E402
+
+from api import routes_password  # noqa: E402
+from api.auth import reset_throttle  # noqa: E402
+from api.models import PasswordResetToken  # noqa: E402
+
+
+@pytest.fixture
+def outbox(monkeypatch):
+    sent = []
+    monkeypatch.setattr(routes_password, "send_email", lambda to, subject, text, html=None: sent.append(
+        {"to": to, "subject": subject, "text": text, "html": html}))
+    reset_throttle._fails.clear()
+    return sent
+
+
+def _token_from(mail: dict) -> str:
+    return _re.search(r"reset-password\?token=([A-Za-z0-9_\-]+)", mail["text"]).group(1)
+
+
+def test_forgot_password_never_reveals_whether_email_exists(outbox):
+    with _client() as c:
+        _signup(c, "known@example.com")
+        known = c.post("/api/auth/forgot-password", json={"email": "Known@Example.com"})
+        unknown = c.post("/api/auth/forgot-password", json={"email": "nobody-here@example.com"})
+        assert known.status_code == unknown.status_code == 200
+        assert known.json() == unknown.json()
+        assert [m["to"] for m in outbox] == ["known@example.com"]
+        assert "/reset-password?token=" in outbox[0]["text"] and "Reset your password" in outbox[0]["html"]
+
+
+def test_reset_password_flow_changes_password_and_signs_out_everywhere(outbox):
+    other_device = _client()
+    with _client() as c, other_device:
+        _signup(c, "forgetful@example.com")
+        other_device.post("/api/auth/login", json={"email": "forgetful@example.com", "password": PASSWORD})
+        assert other_device.get("/api/auth/me").status_code == 200
+
+        c.post("/api/auth/forgot-password", json={"email": "forgetful@example.com"})
+        token = _token_from(outbox[-1])
+        assert c.post("/api/auth/reset-password/verify", json={"token": token}).json() == {"valid": True}
+
+        r = c.post("/api/auth/reset-password", json={"token": token, "password": "brand-new-pass-1"})
+        assert r.status_code == 200
+
+        # every existing session is revoked
+        assert c.get("/api/auth/me").status_code == 401
+        assert other_device.get("/api/auth/me").status_code == 401
+        # old password no longer works, new one does
+        assert c.post("/api/auth/login", json={"email": "forgetful@example.com", "password": PASSWORD}).status_code == 401
+        assert c.post("/api/auth/login", json={"email": "forgetful@example.com", "password": "brand-new-pass-1"}).status_code == 200
+        # the link is single-use
+        again = c.post("/api/auth/reset-password", json={"token": token, "password": "another-pass-22"})
+        assert again.status_code == 400 and "invalid or has expired" in again.json()["detail"]
+        assert c.post("/api/auth/reset-password/verify", json={"token": token}).json() == {"valid": False}
+
+
+def test_only_the_newest_reset_link_works(outbox):
+    with _client() as c:
+        _signup(c, "twice@example.com")
+        c.post("/api/auth/forgot-password", json={"email": "twice@example.com"})
+        c.post("/api/auth/forgot-password", json={"email": "twice@example.com"})
+        first, second = _token_from(outbox[0]), _token_from(outbox[1])
+        assert c.post("/api/auth/reset-password", json={"token": first, "password": "new-password-1"}).status_code == 400
+        assert c.post("/api/auth/reset-password", json={"token": second, "password": "new-password-1"}).status_code == 200
+
+
+def test_expired_and_bogus_reset_links_are_rejected(outbox):
+    with _client() as c:
+        _signup(c, "late@example.com")
+        c.post("/api/auth/forgot-password", json={"email": "late@example.com"})
+        token = _token_from(outbox[-1])
+        with SessionLocal() as db:
+            row = db.scalar(
+                select(PasswordResetToken)
+                .join(User, User.id == PasswordResetToken.user_id)
+                .where(User.email == "late@example.com", PasswordResetToken.used_at.is_(None))
+            )
+            from datetime import timedelta
+            row.expires_at = row.created_at - timedelta(minutes=1)
+            # only the hash is stored, never the emailed token
+            assert token not in row.token_hash
+            db.commit()
+        assert c.post("/api/auth/reset-password", json={"token": token, "password": "new-password-1"}).status_code == 400
+        assert c.post("/api/auth/reset-password", json={"token": "made-up", "password": "new-password-1"}).status_code == 400
+
+
+def test_reset_validates_new_password_and_throttles_requests(outbox):
+    with _client() as c:
+        _signup(c, "rules@example.com")
+        c.post("/api/auth/forgot-password", json={"email": "rules@example.com"})
+        token = _token_from(outbox[-1])
+        weak = c.post("/api/auth/reset-password", json={"token": token, "password": "short"})
+        assert weak.status_code == 400 and "at least 8" in weak.json()["detail"]
+        assert c.post("/api/auth/forgot-password", json={"email": "not-an-email"}).status_code == 400
+        # 3 requests per window (default); one used above
+        c.post("/api/auth/forgot-password", json={"email": "rules@example.com"})
+        c.post("/api/auth/forgot-password", json={"email": "rules@example.com"})
+        limited = c.post("/api/auth/forgot-password", json={"email": "rules@example.com"})
+        assert limited.status_code == 429 and "Retry-After" in limited.headers

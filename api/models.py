@@ -2,6 +2,7 @@
 
     users 1 ── * auth_sessions   (deleted with the user)
     users 1 ── * blogs           (deleted with the user)
+    users 1 ── * password_reset_tokens (deleted with the user)
 """
 from __future__ import annotations
 
@@ -30,6 +31,9 @@ class User(Base):
         back_populates="user", cascade="all, delete-orphan", passive_deletes=True
     )
     blogs: Mapped[List["Blog"]] = relationship(
+        back_populates="user", cascade="all, delete-orphan", passive_deletes=True
+    )
+    reset_tokens: Mapped[List["PasswordResetToken"]] = relationship(
         back_populates="user", cascade="all, delete-orphan", passive_deletes=True
     )
 
@@ -69,3 +73,20 @@ class Blog(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=utcnow)
 
     user: Mapped[User] = relationship(back_populates="blogs")
+
+
+class PasswordResetToken(Base):
+    """A one-time "forgot password" link. Like sessions, only SHA-256 of
+    the emailed token is stored. Valid until expires_at, and only once
+    (used_at is set when it's spent)."""
+
+    __tablename__ = "password_reset_tokens"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    token_hash: Mapped[str] = mapped_column(String(64), nullable=False, unique=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=utcnow)
+    expires_at: Mapped[datetime] = mapped_column(DateTime, nullable=False)
+    used_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+
+    user: Mapped[User] = relationship(back_populates="reset_tokens")

@@ -31,6 +31,7 @@ from fastapi.responses import JSONResponse
 from api import settings
 from api.db import run_migrations
 from api.routes_auth import router as auth_router
+from api.routes_password import router as password_router
 from api.routes_blogs import router as blogs_router
 from api.routes_downloads import router as downloads_router
 from api.routes_generate import router as generate_router
@@ -93,6 +94,7 @@ async def validation_error(_request: Request, exc: RequestValidationError):
 
 
 app.include_router(auth_router)
+app.include_router(password_router)
 app.include_router(blogs_router)
 app.include_router(generate_router)
 app.include_router(downloads_router)

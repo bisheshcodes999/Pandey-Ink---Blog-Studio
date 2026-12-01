@@ -34,6 +34,18 @@ def _normalize_email(value: str) -> str:
     return (value or "").strip().lower()
 
 
+def check_password(v: str) -> str:
+    """Password rules shared by sign-up and password reset."""
+    v = v or ""
+    if len(v) < MIN_PASSWORD:
+        raise ValueError(f"Use at least {MIN_PASSWORD} characters for your password.")
+    if len(v) > MAX_PASSWORD:
+        raise ValueError(f"Keep your password under {MAX_PASSWORD} characters.")
+    if v.strip() == "":
+        raise ValueError("Your password can't be only spaces.")
+    return v
+
+
 class SignupRequest(BaseModel):
     name: str
     email: str
@@ -62,14 +74,7 @@ class SignupRequest(BaseModel):
     @field_validator("password")
     @classmethod
     def _password(cls, v: str) -> str:
-        v = v or ""
-        if len(v) < MIN_PASSWORD:
-            raise ValueError(f"Use at least {MIN_PASSWORD} characters for your password.")
-        if len(v) > MAX_PASSWORD:
-            raise ValueError(f"Keep your password under {MAX_PASSWORD} characters.")
-        if v.strip() == "":
-            raise ValueError("Your password can't be only spaces.")
-        return v
+        return check_password(v)
 
 
 class LoginRequest(BaseModel):
