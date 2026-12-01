@@ -35,8 +35,36 @@ Rules:
 - One image per section at most.
 - Only pick a section if a visual would materially improve understanding of it -- avoid decorative images.
 - If nothing in the outline warrants an illustration, return images=[].
+
+Critical constraint on every prompt you write: the image generator is a
+small, fast local model (a few inference steps) that CANNOT render legible
+text, numbers, axis labels, legends, or multi-panel chart/dashboard
+layouts -- asking for those produces garbled noise, not a real chart.
+So every prompt must describe exactly ONE simple visual subject or
+metaphor (e.g. "a glowing neuron with branching connections" rather than
+"a graph comparing ReLU, sigmoid, and tanh curves with labeled axes").
+Never ask for text, numbers, graphs, charts, plots, or dashboards to
+appear in the image itself -- illustrate the underlying idea visually
+and abstractly instead, and let the section's prose carry the actual
+data/numbers.
 Return strictly ImagePlan.
 """
+
+# Belt-and-suspenders on top of the system prompt above: even a
+# well-instructed model occasionally slips back into describing a chart
+# for a section that's inherently about graphs/curves/data. This suffix
+# gets appended to every prompt right before generation so the
+# constraint holds regardless of what decide_images produced.
+#
+# Phrased positively on purpose: this model runs with guidance_scale 0,
+# which ignores negative instructions, so words like "no text" or "no
+# charts" in the prompt actually push it toward drawing text/charts.
+# Describing what we DO want (one clean subject, simple background)
+# steers it better.
+_PROMPT_SAFETY_SUFFIX = (
+    ", one clear centered subject, clean minimal illustration, simple plain "
+    "background, soft balanced lighting, sharp focus, high quality"
+)
 
 
 def decide_images(state: State) -> dict:
@@ -155,7 +183,7 @@ def generate_and_place_images(state: State) -> dict:
                 continue
 
             try:
-                img_bytes = generate_image_bytes(spec["prompt"])
+                img_bytes = generate_image_bytes(spec["prompt"] + _PROMPT_SAFETY_SUFFIX)
                 out_path.write_bytes(img_bytes)
             except Exception as exc:
                 logger.warning("Image generation failed for %s: %s", filename, exc)

@@ -15,7 +15,10 @@ from backend.config import (
     HOSTED_BASE_URL,
     HOSTED_MODEL,
     LLM_PROVIDER,
+    OLLAMA_KEEP_ALIVE,
     OLLAMA_MODEL,
+    OLLAMA_NUM_CTX,
+    OLLAMA_REASONING,
 )
 
 if LLM_PROVIDER == "hosted":
@@ -27,8 +30,16 @@ if LLM_PROVIDER == "hosted":
         )
     from langchain_openai import ChatOpenAI
 
-    llm = ChatOpenAI(model=HOSTED_MODEL, base_url=HOSTED_BASE_URL, api_key=HOSTED_API_KEY)
+    llm = ChatOpenAI(model=HOSTED_MODEL,
+                     base_url=HOSTED_BASE_URL, api_key=HOSTED_API_KEY)
 else:
     from langchain_ollama import ChatOllama
 
-    llm = ChatOllama(model=OLLAMA_MODEL)
+    # reasoning=False skips Qwen3's hidden "thinking" pass (the biggest
+    # per-node latency cost); num_ctx/keep_alive are tuned in config.py.
+    llm = ChatOllama(
+        model=OLLAMA_MODEL,
+        reasoning=OLLAMA_REASONING,
+        num_ctx=OLLAMA_NUM_CTX,
+        keep_alive=OLLAMA_KEEP_ALIVE,
+    )

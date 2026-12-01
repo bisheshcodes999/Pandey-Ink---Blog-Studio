@@ -112,6 +112,7 @@ def _build_pipeline_inputs(sidebar_state) -> Dict[str, Any]:
     return {
         "topic": sidebar_state.topic.strip(),
         "desired_length": sidebar_state.length,
+        "desired_sections": sidebar_state.sections,
         "desired_tone": sidebar_state.tone,
         "desired_language": sidebar_state.language,
         "desired_audience": sidebar_state.audience,

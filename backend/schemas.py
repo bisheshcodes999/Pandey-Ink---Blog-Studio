@@ -30,6 +30,15 @@ class Plan(BaseModel):
     """Full outline: metadata + the list of tasks."""
 
     blog_title: str
+    title_options: List[str] = Field(
+        default_factory=list,
+        description=(
+            "3-5 alternative headlines for this post, genuinely different angles/"
+            "phrasings from blog_title and from each other -- not minor rewordings. "
+            "blog_title is the model's top pick; the UI lets the user choose a "
+            "different one from this list before drafting begins."
+        ),
+    )
     audience: str
     tone: str
     blog_kind: Literal["explainer", "tutorial", "news_roundup", "comparison", "system_design"] = "explainer"

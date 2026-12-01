@@ -13,7 +13,21 @@ from dotenv import load_dotenv
 load_dotenv()
 
 # ---- LLM ----
-OLLAMA_MODEL = os.getenv("OLLAMA_MODEL", "qwen3:8b")
+OLLAMA_MODEL = os.getenv("OLLAMA_MODEL", "qwen3:8b").strip()
+
+# Speed settings for the local Ollama client (llm_client.py). Qwen3 is a
+# "thinking" model: left on, it writes a long hidden chain of thought
+# before every answer, which multiplies latency on every node (even the
+# tiny router call). OLLAMA_REASONING=false turns that off; set it to
+# "true" only if you want slower, more deliberate output.
+OLLAMA_REASONING = os.getenv("OLLAMA_REASONING", "false").strip().lower() in ("1", "true", "yes")
+# Context window in tokens. Bigger = more VRAM (can push a model off the
+# GPU and onto the slow CPU path), smaller risks truncating long prompts
+# (outline + evidence). 8192 covers this app's prompts comfortably.
+OLLAMA_NUM_CTX = int(os.getenv("OLLAMA_NUM_CTX", "8192") or "8192")
+# How long Ollama keeps the model loaded after a call, so consecutive
+# nodes/runs don't pay the model-load cost again.
+OLLAMA_KEEP_ALIVE = os.getenv("OLLAMA_KEEP_ALIVE", "30m").strip()
 
 # LLM_PROVIDER: "ollama" (default -- local, free, what every dev machine
 # runs) or "hosted" (an OpenAI-compatible hosted API, for when this app
@@ -67,6 +81,15 @@ LENGTH_PRESETS = {
     "long": {"total_words": (2200, 3500), "min_tasks": 7, "max_tasks": 9},
 }
 DEFAULT_LENGTH = "medium"
+
+# Optional "Sections" choice from the sidebar: an exact section count
+# the user can pin instead of letting the model land anywhere in the
+# length preset's min_tasks-max_tasks range. 0 = auto. Values outside
+# this range are ignored (treated as auto). Each section's target_words
+# is limited to roughly 120-550 (see schemas.Task), which these bounds
+# keep the word totals reachable for.
+MIN_SECTIONS_CHOICE = 2
+MAX_SECTIONS_CHOICE = 10
 
 RECENCY_DAYS_BY_MODE = {
     "open_book": 7,
@@ -135,10 +158,12 @@ IMAGE_STYLE_OPTIONS = {
 # is a distilled model that only needs 1-4 inference steps, which is
 # what makes CPU generation workable at all (a normal ~50-step SD model
 # would take minutes per image on CPU). See backend/local_image_gen.py.
-LOCAL_IMAGE_MODEL = "stabilityai/sd-turbo"
-LOCAL_IMAGE_STEPS = 2
+LOCAL_IMAGE_MODEL = os.getenv("LOCAL_IMAGE_MODEL", "stabilityai/sd-turbo").strip()
+# 0 = auto: 4 steps when a CUDA GPU is available (noticeably cleaner
+# images), 2 on CPU (keeps generation tolerable). sd-turbo supports 1-4.
+LOCAL_IMAGE_STEPS = int(os.getenv("LOCAL_IMAGE_STEPS", "0") or 0)
 LOCAL_IMAGE_GUIDANCE_SCALE = 0.0
-LOCAL_IMAGE_SIZE = 512
+LOCAL_IMAGE_SIZE = int(os.getenv("LOCAL_IMAGE_SIZE", "512") or 512)
 IMAGES_DIR_NAME = "images"
 MAX_IMAGES_PER_POST = 3
 

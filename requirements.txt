@@ -1,131 +1,57 @@
-# ===========================
-# Core AI Framework
-# ===========================
+# PandeyInk -- single requirements file (merged from the old
+# requirements.txt, requirements-deploy.txt and requirements.lock.txt).
+#
+#   pip install -r requirements.txt
+#
+# If you deploy somewhere without a GPU/RAM budget (e.g. Streamlit
+# Community Cloud), delete the "Local LLM" and "Local image generation"
+# sections below and set LLM_PROVIDER=hosted, DEFAULT_INCLUDE_IMAGES=0.
+
+# ---- Core agent framework ----
 langchain
 langchain-core
 langchain-community
 langgraph
 langgraph-checkpoint
+langsmith
 
-# ===========================
-# LLM Providers
-# ===========================
-langchain-ollama
-ollama
-
+# ---- Hosted LLM provider (OpenAI-compatible: DeepSeek, Groq, etc.) ----
 langchain-openai
 openai
 
-langchain-huggingface
-transformers
-accelerate
-torch
-sentence-transformers
+# ---- Local LLM (LLM_PROVIDER=ollama) ----
+langchain-ollama
+ollama
 
-# ===========================
-# Local Image Generation (Stable Diffusion, CPU)
-# ===========================
-# Backs backend/local_image_gen.py -- generates blog illustrations
-# locally (stabilityai/sd-turbo) instead of calling Google AI Studio.
-diffusers
-safetensors
-
-# ===========================
-# Environment & Config
-# ===========================
-python-dotenv
-pydantic
-typing_extensions
-tenacity
-
-# ===========================
-# Tokenization
-# ===========================
-tiktoken
-
-# ===========================
-# Vector Databases
-# ===========================
-faiss-cpu
-chromadb
-
-# ===========================
-# Retrieval
-# ===========================
-rank-bm25
-# Powers backend/nodes/research.py's Tavily search (via langchain-community's
-# TavilySearchResults tool, which needs this client installed underneath it).
+# ---- Research (Tavily search in backend/nodes/research.py) ----
 tavily-python
 
-# ===========================
-# Document Loaders
-# ===========================
-pypdf
-pymupdf
-pdfplumber
+# ---- Local image generation (backend/local_image_gen.py) ----
+# On Windows, plain `pip install torch` gives a CPU-only build. For GPU
+# image generation install the CUDA build instead, e.g.:
+#   pip install torch torchvision --index-url https://download.pytorch.org/whl/cu124
+torch
+diffusers
+
+# ---- Frontend ----
+streamlit
+pandas
+
+# ---- API layer (api/) for the React frontend ----
+fastapi
+uvicorn[standard]
+python-multipart  # file uploads for POST /api/revise
+
+# ---- Accounts + per-user blog storage (api/) ----
+SQLAlchemy>=2.0
+alembic>=1.13
+argon2-cffi>=23.1  # Argon2id password hashing
+httpx  # FastAPI TestClient, used by tests/test_auth_api.py
+
+# ---- Document export / import ----
 python-docx
-docx2txt
-openpyxl
-unstructured
 markdown
 
-# ===========================
-# OCR
-# ===========================
-pytesseract
-Pillow
-
-# ===========================
-# Web Scraping
-# ===========================
-beautifulsoup4
-lxml
-requests
-httpx
-duckduckgo-search
-
-# ===========================
-# Data Science
-# ===========================
-numpy
-pandas
-scikit-learn
-scipy
-
-# ===========================
-# API Development
-# ===========================
-fastapi
-uvicorn
-
-# ===========================
-# Web Apps
-# ===========================
-streamlit
-gradio
-
-# ===========================
-# Databases
-# ===========================
-sqlalchemy
-psycopg2-binary
-
-# ===========================
-# Utilities
-# ===========================
-python-dateutil
-tqdm
-pyyaml
-jinja2
-rich
-
-# ===========================
-# Testing
-# ===========================
-pytest
-
-# ===========================
-# Optional Notebook Support
-# ===========================
-jupyter
-ipykernel
+# ---- Environment & validation ----
+python-dotenv
+pydantic

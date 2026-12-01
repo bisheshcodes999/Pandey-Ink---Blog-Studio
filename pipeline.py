@@ -76,9 +76,10 @@ def _check_and_record_run() -> None:
     quota_path.write_text(json.dumps(data), encoding="utf-8")
 
 # ------------------------------------------------------------------
-# File helpers (slugs, zip bundles) - moved out of the UI file, same
-# behavior as before.
+# File helpers (slugs, zip bundles)
 # ------------------------------------------------------------------
+
+
 def safe_slug(title: str) -> str:
     slug = title.strip().lower()
     slug = re.sub(r"[^a-z0-9 _-]+", "", slug)
@@ -123,27 +124,52 @@ def stream_graph(inputs: Dict[str, Any], graph: Optional[Any] = None) -> Iterato
     draft_app instead, for the two-phase interactive-outline flow.
 
     Yields ("updates" | "values" | "custom" | "final", payload).
+
+    The graph runs exactly once. The final state comes from the last
+    full-state "values" snapshot of that same run (which applies the
+    state reducers, e.g. operator.add on `sections`), never from a
+    second graph.invoke() -- that used to re-run the whole pipeline
+    (every LLM call and image) just to read the result. If a mode only
+    yields "updates", "final" is None and run_pipeline() falls back to
+    its own merged state.
+
+    A fallback to the next mode only happens when a mode fails before
+    yielding anything (i.e. it's unsupported). A failure mid-run is a
+    real error and is raised, not silently retried from scratch.
     """
     graph = blog_graph if graph is None else graph
 
-    for base_mode in ("updates", "values"):
+    attempts = (
+        ["updates", "values", "custom"],
+        ["updates", "custom"],
+        ["updates", "values"],
+        "updates",
+        "values",
+    )
+    for stream_mode in attempts:
+        multi = isinstance(stream_mode, list)
+        last_values: Optional[Dict[str, Any]] = None
+        started = False
         try:
-            for mode, payload in graph.stream(inputs, stream_mode=[base_mode, "custom"]):
+            for item in graph.stream(inputs, stream_mode=stream_mode):
+                mode, payload = item if multi else (stream_mode, item)
+                started = True
+                if mode == "values":
+                    # Full-state snapshot: keep for "final", don't forward
+                    # (callers drive progress off "updates").
+                    last_values = payload
+                    if stream_mode == "values":
+                        yield (mode, payload)
+                    continue
                 yield (mode, payload)
-            yield ("final", graph.invoke(inputs))
-            return
         except Exception:
+            if started:
+                raise
             continue
+        yield ("final", last_values)
+        return
 
-    for stream_mode in ("updates", "values"):
-        try:
-            for step in graph.stream(inputs, stream_mode=stream_mode):
-                yield (stream_mode, step)
-            yield ("final", graph.invoke(inputs))
-            return
-        except Exception:
-            continue
-
+    # Nothing streamed at all -- run once, blocking.
     yield ("final", graph.invoke(inputs))
 
 
@@ -165,6 +191,7 @@ def _merge_state(current: Dict[str, Any], payload: Any) -> Dict[str, Any]:
 OnStep = Callable[[str, float], None]
 OnTick = Callable[[List[str], Dict[str, Dict[str, float]]], None]
 OnToken = Callable[[dict], None]
+OnState = Callable[[Dict[str, Any]], None]
 
 
 def run_pipeline(
@@ -173,6 +200,7 @@ def run_pipeline(
     on_tick: Optional[OnTick] = None,
     on_token: Optional[OnToken] = None,
     graph: Optional[Any] = None,
+    on_state: Optional[OnState] = None,
 ) -> Tuple[Dict[str, Any], Dict[str, Any]]:
     """Drives the graph, firing callbacks as nodes complete, returns
     (final_state, timing_summary).
@@ -187,7 +215,10 @@ def run_pipeline(
     for each live section-drafting delta ({"type": "section_delta",
     "task_id": ..., "delta": ...}) while a worker streams its section -
     if the installed LangGraph/model don't support that, it just never
-    fires and everything else works the same.
+    fires and everything else works the same. on_state(current_state)
+    fires after every merged state update with the accumulated state so
+    far (lets a UI show research sources / the plan as soon as they
+    exist, before the run finishes). All callbacks are optional.
 
     Timing is wall-clock time between one node finishing and the next,
     off the same event stream the tracker renders from. It's an
@@ -235,6 +266,8 @@ def run_pipeline(
                 on_step(node_name, elapsed)
 
         current_state = _merge_state(current_state, payload)
+        if on_state:
+            on_state(current_state)
         if on_tick:
             on_tick(order, timings)
 
@@ -447,7 +480,8 @@ def splice_section(full_md: str, section_index: int, new_section_md: str) -> str
     (unexpected structure), just returns full_md unchanged instead of
     guessing.
     """
-    parts = _SECTION_SPLIT_RE.split(full_md)  # parts[0] is the '# Title' preamble
+    parts = _SECTION_SPLIT_RE.split(
+        full_md)  # parts[0] is the '# Title' preamble
     target = section_index + 1
     if target >= len(parts):
         return full_md

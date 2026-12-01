@@ -34,6 +34,9 @@ _LENGTH_SUMMARY = {
     "medium": "about 1,400 words across 5-7 sections",
     "long": "about 3,000 words across 7-9 sections",
 }
+# Optional exact section count (0 = auto, model picks within the length
+# preset's range). Matches backend/config.py MIN/MAX_SECTIONS_CHOICE.
+_SECTION_OPTIONS = {"Auto": 0, **{f"{n} sections": n for n in range(2, 11)}}
 _TONE_OPTIONS = {
     "Auto (Model decides)": "",
     "Professional": "professional",
@@ -107,6 +110,7 @@ class SidebarState:
     topic: str
     as_of: date
     length: str
+    sections: int
     tone: str
     language: str
     audience: str
@@ -182,12 +186,23 @@ def render_sidebar(
             length_value = _LENGTH_OPTIONS[length_label]
             tone_value = _TONE_OPTIONS[tone_label]
 
-            language_label = st.selectbox(
+            sections_col, language_col = st.columns(2)
+            sections_label = sections_col.selectbox(
+                "Sections", list(_SECTION_OPTIONS.keys()), index=0,
+                help="Auto lets the model choose within the range for the selected length. "
+                     "Pick a number to get exactly that many sections.")
+            language_label = language_col.selectbox(
                 "Language", list(_LANGUAGE_OPTIONS.keys()), index=0)
+            sections_value = _SECTION_OPTIONS[sections_label]
             language_value = _LANGUAGE_OPTIONS[language_label]
 
+            if sections_value:
+                words_only = _LENGTH_SUMMARY[length_value].split(" across ")[0]
+                length_text = f"{words_only} across exactly {sections_value} sections"
+            else:
+                length_text = _LENGTH_SUMMARY[length_value]
             st.caption(
-                f"This post will run {_LENGTH_SUMMARY[length_value]}, in {_TONE_SUMMARY[tone_value]}, "
+                f"This post will run {length_text}, in {_TONE_SUMMARY[tone_value]}, "
                 f"written in {_LANGUAGE_SUMMARY[language_value]}."
             )
 
@@ -275,6 +290,7 @@ def render_sidebar(
         topic=topic,
         as_of=as_of,
         length=length_value,
+        sections=sections_value,
         tone=tone_value,
         language=language_value,
         audience=audience_value,
