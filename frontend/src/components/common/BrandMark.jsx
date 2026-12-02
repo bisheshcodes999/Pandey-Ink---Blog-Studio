@@ -1,13 +1,13 @@
-/** PandeyInk's mark: a drop of royal-blue ink with a pen-nib slit, on
- * white with a fine ink keyline. Colors are fixed (brand), so it reads
- * the same in both themes. */
+/** PandeyInk's mark: an ink drop with a pen-nib slit, on an ink-indigo
+ * tile. Colors are fixed (brand), so it reads the same in both themes. */
 export default function BrandMark({ className = "bwa-brand-mark" }) {
   return (
     <svg className={className} viewBox="0 0 32 32" aria-hidden="true">
-      <rect x="0.75" y="0.75" width="30.5" height="30.5" rx="7.25" fill="#FFFFFF" stroke="#2B3FA8" strokeWidth="1.5" />
-      <path d="M16 6c-3 4-6 8-6 11.6a6 6 0 0 0 12 0C22 14 19 10 16 6Z" fill="#2B3FA8" />
-      <path d="M16 13.4v7.4" stroke="#FFFFFF" strokeWidth="1.5" strokeLinecap="round" />
-      <circle cx="16" cy="13.2" r="1.5" fill="#FFFFFF" />
+      <rect width="32" height="32" rx="9" fill="#23214A" />
+      <path d="M16 5c-3.2 4.3-6.5 8.6-6.5 12.5a6.5 6.5 0 0 0 13 0C22.5 13.6 19.2 9.3 16 5Z" fill="#E8794A" />
+      <path d="M16 13v8.5" stroke="#23214A" strokeWidth="1.6" strokeLinecap="round" />
+      <circle cx="16" cy="13" r="1.6" fill="#23214A" />
+      <path d="M12.6 19.5a3.6 3.6 0 0 0 2 2.6" stroke="#FBEDE5" strokeOpacity="0.7" strokeWidth="1.2" strokeLinecap="round" fill="none" />
     </svg>
   );
 }

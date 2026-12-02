@@ -149,7 +149,7 @@ export default function ArticleView({ result, timingSummary, jobId, runKind, ste
               ) : null}
               {prepared.localBadge || duration ? (
                 <span className="bwa-local">
-                  <Zap aria-hidden="true" /> Made locally{duration ? ` in ${duration}` : ""}, free
+                  <Zap aria-hidden="true" /> $0 · made locally{duration ? ` in ${duration}` : ""}
                 </span>
               ) : null}
             </div>

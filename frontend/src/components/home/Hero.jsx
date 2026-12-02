@@ -1,46 +1,14 @@
-import { useEffect, useLayoutEffect, useRef } from "react";
-import { SlidersHorizontal, Wand2 } from "lucide-react";
+import { ArrowUpRight, Feather, Sparkles, Wand2 } from "lucide-react";
 import { useAppState } from "../../context/AppContext";
 import { GENERATE_FORM_ID } from "../form/GenerateForm";
 import { IDEA_CARDS } from "../../constants/visualOptions";
 import RecentPosts from "./RecentPosts";
 
-const COMPOSER_ID = "bwa-composer-input";
-const PIPELINE = ["Research sources", "Outline the sections", "Draft each section", "Illustrate and polish"];
-
-/** Grow the composer with its text, up to the CSS max-height. */
-function useAutoGrow(ref, value) {
-  useLayoutEffect(() => {
-    const el = ref.current;
-    if (!el) return;
-    el.style.height = "auto";
-    el.style.height = `${el.scrollHeight}px`;
-  }, [ref, value]);
-}
-
-function isTyping(target) {
-  const tag = target?.tagName;
-  return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || target?.isContentEditable;
-}
-
 /** Idle first screen: a big composer bound to the same topic as the
  * sidebar form (submitting it submits that form, so every sidebar
- * setting applies), topic ideas and recent posts. */
+ * setting applies), idea cards and recent posts. */
 export default function Hero({ onOpenPost }) {
-  const { topic, setTopic, setSidebarMode, setDrawerOpen } = useAppState();
-  const inputRef = useRef(null);
-  useAutoGrow(inputRef, topic);
-
-  // "/" anywhere on the page jumps to the composer.
-  useEffect(() => {
-    const onKey = (e) => {
-      if (e.key !== "/" || e.ctrlKey || e.metaKey || e.altKey || isTyping(e.target)) return;
-      e.preventDefault();
-      inputRef.current?.focus();
-    };
-    document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
-  }, []);
+  const { topic, setTopic, setSidebarMode } = useAppState();
 
   function submit() {
     if (!topic.trim()) return;
@@ -49,38 +17,18 @@ export default function Hero({ onOpenPost }) {
     requestAnimationFrame(() => document.getElementById(GENERATE_FORM_ID)?.requestSubmit());
   }
 
-  function pickIdea(idea) {
-    setTopic(idea);
-    const el = inputRef.current;
-    if (!el) return;
-    el.focus({ preventScroll: true });
-    el.scrollIntoView({ behavior: "smooth", block: "nearest" });
-    // Caret at the end once React has written the new value.
-    setTimeout(() => el.setSelectionRange(idea.length, idea.length), 0);
-  }
-
-  /** Small screens: open the settings drawer. Wide screens: the panel is
-   * already on the left, so point at it. */
-  function showSettings(mode = "write") {
-    setSidebarMode(mode);
-    if (window.matchMedia("(max-width: 860px)").matches) {
-      setDrawerOpen(true);
-      return;
-    }
-    const panel = document.querySelector(".bwa-sidebar-panel");
-    if (!panel) return;
-    panel.classList.remove("bwa-flash");
-    void panel.offsetWidth; // restart the animation
-    panel.classList.add("bwa-flash");
-  }
-
   return (
     <div>
       <section className="bwa-hero" aria-labelledby="bwa-hero-title">
-        <h1 id="bwa-hero-title">What should we write today?</h1>
+        <div className="bwa-eyebrow">
+          <Feather aria-hidden="true" /> Research · Plan · Write · Illustrate
+        </div>
+        <h1 id="bwa-hero-title">
+          What should we <em>write</em> today?
+        </h1>
         <p className="bwa-hero-sub">
-          Give PandeyInk a topic. It researches, outlines, writes and illustrates the post on your own machine, and saves it
-          to My Blogs.
+          Give PandeyInk a topic. It researches sources, drafts an outline, writes every section and illustrates the post,
+          all on your own machine.
         </p>
 
         <form
@@ -90,14 +38,13 @@ export default function Hero({ onOpenPost }) {
             submit();
           }}
         >
-          <label htmlFor={COMPOSER_ID} className="bwa-sr-only">
+          <label htmlFor="bwa-composer-input" className="bwa-sr-only">
             Blog topic
           </label>
           <textarea
-            id={COMPOSER_ID}
-            ref={inputRef}
+            id="bwa-composer-input"
             rows={2}
-            placeholder="A topic, a question, or a working title"
+            placeholder="A topic, a question, or a working title…"
             value={topic}
             onChange={(e) => setTopic(e.target.value)}
             onKeyDown={(e) => {
@@ -107,49 +54,44 @@ export default function Hero({ onOpenPost }) {
               }
             }}
           />
-          <div className="bwa-composer-bar">
-            <button type="button" className="bwa-composer-settings" onClick={() => showSettings()}>
-              <SlidersHorizontal aria-hidden="true" /> Format, length and images
-            </button>
-            <span className="bwa-composer-keys" aria-hidden="true">
-              <span className="bwa-kbd">Ctrl</span>
-              <span className="bwa-kbd">Enter</span>
-            </span>
-            <button type="submit" className="bwa-btn bwa-btn-primary" disabled={!topic.trim()}>
-              <Wand2 aria-hidden="true" /> Generate
-            </button>
-          </div>
+          <button type="submit" className="bwa-btn bwa-btn-primary bwa-btn-lg" disabled={!topic.trim()}>
+            <Wand2 aria-hidden="true" /> Generate
+          </button>
         </form>
-
-        <ol className="bwa-flow" aria-label="What happens when you generate">
-          {PIPELINE.map((step) => (
-            <li key={step}>{step}</li>
-          ))}
-        </ol>
-      </section>
-
-      <section className="bwa-ideas" aria-labelledby="bwa-ideas-title">
-        <div className="bwa-block-title">
-          <h2 id="bwa-ideas-title">Or start from an idea</h2>
-          <span>Picking one fills in the topic. You can still edit it.</span>
+        <div className="bwa-composer-hint">
+          <span>
+            Format, length, tone and images are in the settings panel.
+          </span>
+          <span>
+            <span className="bwa-kbd">Ctrl</span> + <span className="bwa-kbd">Enter</span> to generate
+          </span>
         </div>
-        <ul className="bwa-idea-list">
-          {IDEA_CARDS.map(({ topic: idea, kind }) => (
-            <li key={idea}>
-              <button type="button" className="bwa-idea" onClick={() => pickIdea(idea)}>
-                <span className="bwa-idea-title">{idea}</span>
-                <span className="bwa-idea-kind">{kind}</span>
-              </button>
-            </li>
-          ))}
-          <li>
-            <button type="button" className="bwa-idea" onClick={() => showSettings("improve")}>
-              <span className="bwa-idea-title">Improve a draft you already have</span>
-              <span className="bwa-idea-kind">Upload .md, .txt or .docx</span>
-            </button>
-          </li>
-        </ul>
       </section>
+
+      <div className="bwa-block-title">
+        <h2>Need a spark?</h2>
+        <span>Click one to use it as your topic</span>
+      </div>
+      <div className="bwa-idea-grid">
+        {IDEA_CARDS.map(({ topic: idea, kind, icon: Icon }) => (
+          <button type="button" key={idea} className="bwa-idea" onClick={() => setTopic(idea)}>
+            <ArrowUpRight className="bwa-idea-arrow" aria-hidden="true" />
+            <span className="bwa-idea-icon">
+              <Icon aria-hidden="true" />
+            </span>
+            <span className="bwa-idea-kind">{kind}</span>
+            <span className="bwa-idea-title">{idea}</span>
+          </button>
+        ))}
+        <button type="button" className="bwa-idea" onClick={() => setSidebarMode("improve")}>
+          <ArrowUpRight className="bwa-idea-arrow" aria-hidden="true" />
+          <span className="bwa-idea-icon">
+            <Sparkles aria-hidden="true" />
+          </span>
+          <span className="bwa-idea-kind">Already have a draft?</span>
+          <span className="bwa-idea-title">Upload it and tell PandeyInk what to improve</span>
+        </button>
+      </div>
 
       <RecentPosts onOpen={onOpenPost} />
     </div>

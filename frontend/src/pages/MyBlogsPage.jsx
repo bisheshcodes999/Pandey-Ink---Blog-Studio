@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { ChevronRight, Clock, FileText, Loader2, PenLine, RefreshCw, Sparkles, Wand2 } from "lucide-react";
+import { ChevronRight, Clock, FileText, Library, Loader2, PenLine, RefreshCw, Sparkles, Wand2 } from "lucide-react";
 import PageShell from "../components/layout/PageShell";
 import EmptyState from "../components/common/EmptyState";
 import Badge from "../components/common/Badge";
@@ -61,6 +61,9 @@ export default function MyBlogsPage() {
     <PageShell>
       <div className="bwa-page-head">
         <div>
+          <div className="bwa-eyebrow">
+            <Library aria-hidden="true" /> Your library
+          </div>
           <h1>My Blogs</h1>
           <p>
             {blogs === null

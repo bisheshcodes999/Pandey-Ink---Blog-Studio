@@ -37,6 +37,9 @@ export default function AccountPage() {
     <PageShell>
       <div className="bwa-page-head">
         <div>
+          <div className="bwa-eyebrow">
+            <UserRound aria-hidden="true" /> Account
+          </div>
           <h1>Your account</h1>
           <p>The details PandeyInk has for you.</p>
         </div>
