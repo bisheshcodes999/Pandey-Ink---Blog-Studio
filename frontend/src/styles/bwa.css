@@ -220,13 +220,21 @@ body {
 
 .bwa-section { padding: 1rem 0; border-bottom: 1px solid var(--bwa-border-soft); }
 .bwa-section:last-child { border-bottom: none; }
-.bwa-section-head { display: flex; align-items: center; gap: 0.5rem; margin-bottom: 0.65rem; list-style: none; }
+.bwa-section-head { display: flex; align-items: center; gap: 0.6rem; margin-bottom: 0.75rem; list-style: none; }
 .bwa-section-head::-webkit-details-marker { display: none; }
+/* A fine rule runs from the title to the hint / chevron. */
+.bwa-section-head::after { content: ""; order: 1; flex: 1; height: 1px; min-width: 1rem; background: linear-gradient(to right, var(--bwa-border), transparent); }
 details.bwa-section > .bwa-section-head { cursor: pointer; margin-bottom: 0; border-radius: var(--bwa-radius-sm); }
-details.bwa-section[open] > .bwa-section-head { margin-bottom: 0.65rem; }
-.bwa-section-title { font-size: 0.72rem; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--bwa-text-muted); }
-.bwa-section-hint { font-size: 0.75rem; color: var(--bwa-text-faint); }
-.bwa-section-chevron { width: 16px; height: 16px; margin-left: auto; color: var(--bwa-text-faint); transition: transform 160ms var(--bwa-ease); }
+details.bwa-section[open] > .bwa-section-head { margin-bottom: 0.75rem; }
+/* Italic Fraunces, like the "write" in the home page heading. */
+.bwa-section-title {
+  font-family: var(--bwa-font-serif); font-style: italic; font-weight: 500; font-variation-settings: "opsz" 36;
+  font-size: 1.06rem; line-height: 1.2; letter-spacing: -0.01em; white-space: nowrap; color: var(--bwa-text); transition: color 140ms ease;
+}
+details.bwa-section > .bwa-section-head:hover .bwa-section-title { color: var(--bwa-accent); }
+.bwa-section-hint { order: 2; font-size: 0.72rem; font-weight: 600; color: var(--bwa-text-faint); padding: 0.05rem 0.45rem; border-radius: 999px; background: var(--bwa-surface); }
+.bwa-section-chevron { order: 3; width: 16px; height: 16px; color: var(--bwa-text-faint); transition: transform 160ms var(--bwa-ease), color 140ms ease; }
+details.bwa-section > .bwa-section-head:hover .bwa-section-chevron { color: var(--bwa-accent); }
 details.bwa-section[open] .bwa-section-chevron { transform: rotate(180deg); }
 details.bwa-section[open] > .bwa-section-body { animation: bwa-fade-down 220ms var(--bwa-ease); }
 
